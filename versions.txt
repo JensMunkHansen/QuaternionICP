@@ -13,4 +13,7 @@ SOPHUS_VERSION=1.22.10
 ARGS_VERSION=6.4.7
 MINIZ_VERSION=3.0.2
 TINYEXR_VERSION=v1.0.9
-SIMDMATH_VERSION=v1.2.0
+SIMDMATH_VERSION=v1.4.0
+
+# GTSAM ecosystem (MultiISAM) - pinned borglab/gtsam develop commit (boost-free build)
+GTSAM_VERSION=ef12d6c1b0b9f5158aee4c297f7401d4eedf7656

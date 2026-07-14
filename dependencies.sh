@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPILER_CHOICE="gcc"
 KEEP_BUILD=true
 CI_MODE=false
+JOBS=""
 
 # Help function
 show_help() {
@@ -22,6 +23,7 @@ Options:
   --compiler=<gcc|clang> Select compiler (default: gcc)
   --delete-build        Delete build directory after install (default: keep)
   --ci                  CI mode: disable SIMDMath and GridSearch (no SSH keys needed)
+  --jobs=<N>            Parallel build jobs (default: nproc)
 
 Optional CMake flags (pass directly):
   -DUSE_MKL=ON          Enable Intel MKL for LAPACK/BLAS
@@ -95,6 +97,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --ci)
             CI_MODE=true
+            shift
+            ;;
+        --jobs=*)
+            JOBS="${1#*=}"
             shift
             ;;
         *)
@@ -174,13 +180,19 @@ cmake -S "$SCRIPT_DIR/NativeDeps" -B "$BUILD_DIR" \
     -DBUILD_TINYEXR=ON \
     -DBUILD_SIMDMATH=ON \
     -DBUILD_GRIDSEARCH=ON \
+    -DBUILD_GTSAM=ON \
     -DDEPS_VERBOSE=OFF \
     "${CMAKE_ARGS[@]}"
 
-# Build all dependencies
+# Build all dependencies. Note: a bare `--parallel` (no count) means an
+# unbounded `make -j`; GTSAM translation units need 1-2 GB each, so keep
+# the job count bounded (default: nproc, override with --jobs=N).
+if [ -z "$JOBS" ]; then
+    JOBS=$(nproc)
+fi
 echo ""
-echo "Building dependencies (this may take a while)..."
-cmake --build "$BUILD_DIR" --config Release --parallel
+echo "Building dependencies with $JOBS parallel jobs (this may take a while)..."
+cmake --build "$BUILD_DIR" --config Release --parallel "$JOBS"
 
 # Clean up build directory to save space
 if [ "$KEEP_BUILD" = "false" ]; then

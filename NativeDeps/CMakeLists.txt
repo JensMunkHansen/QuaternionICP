@@ -55,6 +55,7 @@ sps_get_version(GRIDSEARCH_VERSION "v1.0.0")
 sps_get_version(SIMDMATH_VERSION "v1.2.0")
 sps_get_version(CATCH2_VERSION "3.5.2")
 sps_get_version(SUITESPARSE_VERSION "7.6.0")
+sps_get_version(GTSAM_VERSION "ef12d6c1b0b9f5158aee4c297f7401d4eedf7656")
 
 # Build options
 option(BUILD_CATCH2 "Build and deploy Catch2 test framework" ON)
@@ -69,6 +70,7 @@ cmake_dependent_option(BUILD_TINYEXR "Build tinyexr OpenEXR loader" OFF
   "BUILD_MINIZ" OFF)
 cmake_dependent_option(BUILD_GRIDSEARCH "Build GridSearch" OFF
   "BUILD_SIMDMATH" OFF)
+option(BUILD_GTSAM "Build GTSAM (factor graphs, iSAM2)" OFF)
 
 # Optional accelerator support (disabled by default for simple builds)
 option(USE_MKL "Enable Intel MKL (LAPACK) in Ceres" OFF)
@@ -507,6 +509,67 @@ if(BUILD_SOPHUS)
       -DBUILD_SOPHUS_TESTS=OFF
       -DBUILD_SOPHUS_EXAMPLES=OFF
       -DSOPHUS_USE_BASIC_LOGGING=ON
+    LOG_BUILD ${EP_LOG_LEVEL}
+    LOG_CONFIGURE ${EP_LOG_LEVEL}
+    LOG_INSTALL ${EP_LOG_LEVEL}
+  )
+endif()
+
+#------------------------------------------------------------------------------
+# GTSAM - Factor graphs, iSAM2 incremental smoothing (depends on Eigen3)
+# Boost-free build: serialization and boost features disabled.
+# Pinned to a develop commit (see versions.txt) matching the local
+# gtsam checkout, so the installed library and debuggable source agree.
+#------------------------------------------------------------------------------
+if(BUILD_GTSAM)
+  message(STATUS "Will build GTSAM ${GTSAM_VERSION}")
+
+  set(GTSAM_DEPENDS "")
+  if(BUILD_EIGEN3)
+    list(APPEND GTSAM_DEPENDS Eigen3)
+  endif()
+
+  set(GTSAM_CMAKE_ARGS
+    ${COMMON_CMAKE_ARGS}
+    -DCMAKE_PREFIX_PATH=${CMAKE_INSTALL_PREFIX}
+    -DGTSAM_USE_SYSTEM_EIGEN=ON
+    -DGTSAM_ENABLE_BOOST_SERIALIZATION=OFF
+    -DGTSAM_USE_BOOST_FEATURES=OFF
+    -DGTSAM_BUILD_TESTS=OFF
+    -DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF
+    -DGTSAM_BUILD_UNSTABLE=OFF
+    -DGTSAM_BUILD_PYTHON=OFF
+    -DGTSAM_BUILD_DOCS=OFF
+    # Skylake (AVX2, no AVX-512) matching SPS_DISABLE_AVX512 in
+    # spsCompilerPlatformFlags.cmake: GCC 14 + AVX-512 trips a false-positive
+    # -Werror=array-bounds inside GTSAM. EIGEN_MAX_ALIGN_BYTES pinned to match
+    # the app in every config: differing Eigen alignment across the library
+    # boundary corrupts the heap.
+    # -Wno-error=array-bounds: GCC 14 + Eigen 3.4 AVX loads on small fixed-size
+    # matrices raise a false-positive array-bounds warning that GTSAM's
+    # -Werror turns fatal (newer Eigen suppresses it internally).
+    -DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF
+    "-DCMAKE_CXX_FLAGS=-DEIGEN_MAX_ALIGN_BYTES=64 -march=skylake -Wno-error=array-bounds"
+  )
+
+  # TBB threading support (parallel Bayes tree elimination)
+  if(USE_TBB)
+    message(STATUS "  GTSAM: TBB threading enabled")
+    list(APPEND GTSAM_CMAKE_ARGS
+      -DGTSAM_WITH_TBB=ON
+      -DTBB_DIR=${TBB_DIR}
+    )
+  else()
+    list(APPEND GTSAM_CMAKE_ARGS -DGTSAM_WITH_TBB=OFF)
+  endif()
+
+  ExternalProject_Add(gtsam
+    GIT_REPOSITORY https://github.com/borglab/gtsam.git
+    GIT_TAG        ${GTSAM_VERSION}
+    GIT_SHALLOW    FALSE
+    UPDATE_COMMAND ""
+    DEPENDS        ${GTSAM_DEPENDS}
+    CMAKE_ARGS     ${GTSAM_CMAKE_ARGS}
     LOG_BUILD ${EP_LOG_LEVEL}
     LOG_CONFIGURE ${EP_LOG_LEVEL}
     LOG_INSTALL ${EP_LOG_LEVEL}
